@@ -13,7 +13,7 @@
     },
     "codex": {
       "cli": "codex",
-      "defaultModel": "gpt-6.0-luna",
+      "defaultModel": "gpt-6-luna",
       "defaultEffort": "max",
       "sandbox": "workspace-write",
       "bypassApprovals": true,
@@ -48,7 +48,7 @@
     },
     "opencode": {
       "cli": "opencode",
-      "defaultModel": "deepseek/deepseek-v4.1-flash",
+      "defaultModel": "opencode/deepseek-v4.1-flash-free",
       "auto": true,
       "printMode": true,
       "extraArgs": []
@@ -56,7 +56,7 @@
     "opencode-go": {
       "cli": "opencode",
       "provider": "opencode-go",
-      "defaultModel": "deepseek-v4.1-flash",
+      "defaultModel": "beam-free",
       "auto": true,
       "printMode": true,
       "extraArgs": []
@@ -64,7 +64,7 @@
     "zen": {
       "cli": "opencode",
       "provider": "opencode",
-      "defaultModel": "deepseek-v4.1-flash",
+      "defaultModel": "deepseek-v4.1-flash-free",
       "auto": true,
       "printMode": true,
       "extraArgs": []

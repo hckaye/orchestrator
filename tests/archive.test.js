@@ -19,7 +19,7 @@ import {
   resolveNpmInvocation,
   updateConfigDefaults,
 } from "../install-utils.js";
-import { applyCursorModelEffort, applyDevinModelEffort, pickWorkerRuntime } from "../orchestrator/lib/models.js";
+import { applyCursorModelEffort, applyDevinModelEffort, listModels, pickWorkerRuntime } from "../orchestrator/lib/models.js";
 import { buildCommand, buildResumeCommand, extractSessionId } from "../orchestrator/lib/cli-adapters.js";
 import { moduleDirectory } from "../orchestrator/lib/paths.js";
 import { buildOrchestratorInvocation } from "../desktop/electron/lib/orchestrator-process.js";
@@ -80,7 +80,7 @@ test("model-selection defaults expose the approved commander choices and worker 
     effort: "high",
   });
   assert.deepEqual(pickWorkerRuntime(config, "codex"), {
-    model: "gpt-6.0-luna",
+    model: "gpt-6-luna",
     effort: "max",
   });
   assert.deepEqual(pickWorkerRuntime(config, "claude"), {
@@ -96,15 +96,15 @@ test("model-selection defaults expose the approved commander choices and worker 
     effort: "medium",
   });
   assert.deepEqual(pickWorkerRuntime(config, "opencode"), {
-    model: "deepseek/deepseek-v4.1-flash",
+    model: "opencode/deepseek-v4.1-flash-free",
     effort: null,
   });
   assert.deepEqual(pickWorkerRuntime(config, "opencode-go"), {
-    model: "deepseek-v4.1-flash",
+    model: "beam-free",
     effort: null,
   });
   assert.deepEqual(pickWorkerRuntime(config, "zen"), {
-    model: "deepseek-v4.1-flash",
+    model: "deepseek-v4.1-flash-free",
     effort: null,
   });
   assert.deepEqual(config.commander, {
@@ -132,17 +132,17 @@ test("installer upgrades previous model defaults without replacing custom choice
   assert.equal(updateConfigDefaults(legacy), true);
   assert.equal(legacy.workers.devin.defaultModel, "swe-2");
   assert.equal(legacy.workers.devin.defaultEffort, "high");
-  assert.equal(legacy.workers.codex.defaultModel, "gpt-6.0-luna");
+  assert.equal(legacy.workers.codex.defaultModel, "gpt-6-luna");
   assert.equal(legacy.workers.claude.defaultModel, "claude-opus-5-5");
   assert.equal(legacy.workers.cursor.defaultModel, "grok-4.7-medium");
   assert.equal(legacy.workers.cursor.defaultEffort, "medium");
   assert.equal(legacy.workers.grok.defaultModel, "grok-4.7");
   assert.equal(legacy.workers.grok.defaultEffort, "medium");
-  assert.equal(legacy.workers.opencode.defaultModel, "deepseek/deepseek-v4.1-flash");
+  assert.equal(legacy.workers.opencode.defaultModel, "opencode/deepseek-v4.1-flash-free");
   assert.equal(legacy.workers["opencode-go"].provider, "opencode-go");
-  assert.equal(legacy.workers["opencode-go"].defaultModel, "deepseek-v4.1-flash");
+  assert.equal(legacy.workers["opencode-go"].defaultModel, "beam-free");
   assert.equal(legacy.workers.zen.provider, "opencode");
-  assert.equal(legacy.workers.zen.defaultModel, "deepseek-v4.1-flash");
+  assert.equal(legacy.workers.zen.defaultModel, "deepseek-v4.1-flash-free");
   assert.ok(legacy.permissionBridge.patterns["opencode-go"].length > 0);
   assert.equal(legacy.commander.defaultModel, "claude-fable-5-1[1m]");
 
@@ -162,11 +162,29 @@ test("installer upgrades previous model defaults without replacing custom choice
   assert.equal(updateConfigDefaults(legacyVariant), true);
   assert.equal(legacyVariant.workers.devin.defaultModel, "swe-2");
 
+  const previousCodexDefault = {
+    workers: { codex: { defaultModel: "gpt-6.0-luna" } },
+  };
+  assert.equal(updateConfigDefaults(previousCodexDefault), true);
+  assert.equal(previousCodexDefault.workers.codex.defaultModel, "gpt-6-luna");
+
   const previousSweDefault = {
     workers: { devin: { defaultModel: "swe-2", defaultEffort: "max" } },
   };
   assert.equal(updateConfigDefaults(previousSweDefault), true);
   assert.equal(previousSweDefault.workers.devin.defaultEffort, "high");
+
+  const previousOpenCodeDefaults = {
+    workers: {
+      opencode: { defaultModel: "deepseek/deepseek-v4.1-flash" },
+      "opencode-go": { defaultModel: "deepseek-v4.1-flash" },
+      zen: { defaultModel: "deepseek-v4.1-flash" },
+    },
+  };
+  assert.equal(updateConfigDefaults(previousOpenCodeDefaults), true);
+  assert.equal(previousOpenCodeDefaults.workers.opencode.defaultModel, "opencode/deepseek-v4.1-flash-free");
+  assert.equal(previousOpenCodeDefaults.workers["opencode-go"].defaultModel, "beam-free");
+  assert.equal(previousOpenCodeDefaults.workers.zen.defaultModel, "deepseek-v4.1-flash-free");
 
   const custom = {
     workers: {
@@ -287,6 +305,38 @@ test("opencode workers prefix bare models with the pinned provider and map effor
     extractSessionId("opencode", '{"type":"step_start","sessionID":"ses_f6caba079ffeUFv0Zllk3sgYsa"}'),
     "ses_f6caba079ffeUFv0Zllk3sgYsa",
   );
+});
+
+test("OpenCode free models are listed as routine-tier choices with tradeoff notes", () => {
+  const cfg = {
+    workers: {
+      opencode: { defaultModel: "deepseek/deepseek-v4.1-flash" },
+      "opencode-go": { defaultModel: "deepseek-v4.1-flash" },
+      zen: { defaultModel: "deepseek-v4.1-flash" },
+    },
+  };
+
+  const zen = listModels(cfg, "zen", { freeOnly: true });
+  assert.equal(zen.length, 6);
+  assert.ok(zen.every((row) => row.type === "zen" && row.free));
+  assert.deepEqual(zen.map((row) => row.slug), [
+    "deepseek-v4.1-flash-free",
+    "glm-5.3-flash-free",
+    "beam-free",
+    "pulse-alpha-free",
+    "crouton-alpha-free",
+    "nemotron-3.5-super-vl-free",
+  ]);
+  const deepseek = zen.find((row) => row.slug === "deepseek-v4.1-flash-free");
+  assert.ok(deepseek);
+  assert.match(deepseek.notes, /Best free default/);
+
+  const go = listModels(cfg, "opencode-go", { freeOnly: true }).map((row) => row.slug);
+  assert.deepEqual(go, ["beam-free"]);
+
+  const full = listModels(cfg, "opencode", { freeOnly: true }).map((row) => row.slug);
+  assert.ok(full.includes("opencode/deepseek-v4.1-flash-free"));
+  assert.ok(full.includes("opencode-go/beam-free"));
 });
 
 test("Grok 4.7 defaults select the requested tier and explicit older models remain allowed", () => {

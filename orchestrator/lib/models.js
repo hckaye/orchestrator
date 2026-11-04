@@ -265,26 +265,55 @@ const CLAUDE_MODELS = [
 
 const DEVIN_MODELS = [
   { slug: "swe-2", label: "SWE-2", effort: "via model suffix" },
-  { slug: "glm-5.2", label: "GLM 5.2", effort: "via model suffix" },
-  { slug: "swe-1-7", label: "SWE 1.7", effort: "via model suffix" },
-  { slug: "opus", label: "Opus (latest alias)", effort: "via model suffix" },
-  { slug: "codex", label: "Codex (via Devin)", effort: "via model suffix" },
-  { slug: "claude-opus-4.6", label: "Claude Opus 4.6 (via Devin)", effort: "via model suffix" },
-  { slug: "claude-sonnet-4", label: "Claude Sonnet 4 (via Devin)", effort: "via model suffix" },
 ];
 
 const CODEX_MODELS = [
-  { slug: "gpt-6.0-luna", label: "GPT-6.0 Luna", effort: "via --effort" },
-  { slug: "gpt-6.0-sol", label: "GPT-6.0 Sol", effort: "via --effort" },
+  { slug: "gpt-6-luna", label: "GPT-6 Luna", effort: "via --effort" },
+  { slug: "gpt-6.1-sol", label: "GPT-6.1 Sol", effort: "via --effort" },
   { slug: "gpt-6-astra", label: "GPT-6 Astra", effort: "via --effort" },
 ];
+
+// Free models are routine-tier choices, not separate worker types. They run
+// through the same opencode / opencode-go / zen adapters; the notes describe
+// the tradeoffs callers should weigh when picking one for a routine unit.
+const FREE_MODEL_NOTES = {
+  "deepseek-v4.1-flash-free":
+    "Best free default: reliable code edits and test fixes; low/high/max variants.",
+  "glm-5.3-flash-free":
+    "Multilingual, concise edits; good small refactors/docs; slightly weaker multi-file code.",
+  "beam-free":
+    "Fast general-purpose all-rounder; wide low-max variants; good for mixed routine units.",
+  "pulse-alpha-free":
+    "Alpha high-throughput; low-risk drafts only; completeness may vary.",
+  "crouton-alpha-free":
+    "Newest alpha with the widest variant range; exploratory/prototyping only, not merge-critical.",
+  "nemotron-3.5-super-vl-free":
+    "Vision-language; UI/screenshot/image-log analysis; none-xhigh variants; not for pure backend logic.",
+};
+
+function freeEntry(slug, label, extra = {}) {
+  return {
+    slug,
+    label,
+    effort: "via --variant",
+    free: true,
+    notes: FREE_MODEL_NOTES[slug.replace(/^(?:opencode|opencode-go)\//, "")] || "",
+    ...extra,
+  };
+}
 
 // opencode workers take a full provider/model id — the provider is whatever
 // the user's opencode install has configured (deepseek, zhipuai, openai, ...).
 const OPENCODE_MODELS = [
   { slug: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash", effort: "via --variant" },
   { slug: "zhipuai/glm-5.3-flash", label: "GLM-5.3 Flash", effort: "via --variant" },
-  { slug: "opencode/big-pickle", label: "Big Pickle (Zen free)", effort: "via --variant" },
+  freeEntry("opencode/deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash Free"),
+  freeEntry("opencode/glm-5.3-flash-free", "GLM-5.3-Flash Free"),
+  freeEntry("opencode/beam-free", "Beam Free"),
+  freeEntry("opencode/pulse-alpha-free", "Pulse Alpha Free"),
+  freeEntry("opencode/crouton-alpha-free", "Crouton Alpha Free"),
+  freeEntry("opencode/nemotron-3.5-super-vl-free", "Nemotron 3.5 Super VL Free"),
+  freeEntry("opencode-go/beam-free", "Beam Free"),
 ];
 
 // opencode-go / zen workers pin a provider; slugs here are the bare model ids
@@ -294,6 +323,7 @@ const OPENCODE_GO_MODELS = [
   { slug: "glm-5.3-flash", label: "GLM-5.3 Flash", effort: "via --variant" },
   { slug: "deepseek-v4-pro", label: "DeepSeek V4 Pro", effort: "via --variant" },
   { slug: "kimi-k3", label: "Kimi K3", effort: "via --variant" },
+  freeEntry("beam-free", "Beam Free"),
 ];
 
 const ZEN_MODELS = [
@@ -302,9 +332,15 @@ const ZEN_MODELS = [
   { slug: "deepseek-v4-flash", label: "DeepSeek V4 Flash", effort: "via --variant" },
   { slug: "deepseek-v4-pro", label: "DeepSeek V4 Pro", effort: "via --variant" },
   { slug: "kimi-k3", label: "Kimi K3", effort: "via --variant" },
+  freeEntry("deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash Free"),
+  freeEntry("glm-5.3-flash-free", "GLM-5.3-Flash Free"),
+  freeEntry("beam-free", "Beam Free"),
+  freeEntry("pulse-alpha-free", "Pulse Alpha Free"),
+  freeEntry("crouton-alpha-free", "Crouton Alpha Free"),
+  freeEntry("nemotron-3.5-super-vl-free", "Nemotron 3.5 Super VL Free"),
 ];
 
-export function listModels(cfg, typeFilter) {
+export function listModels(cfg, typeFilter, { freeOnly = false } = {}) {
   const rows = [];
   if (!typeFilter || typeFilter === "cursor" || typeFilter === "codex") {
     const cursorRows = listCursorAgentModels(cfg);
@@ -404,6 +440,8 @@ export function listModels(cfg, typeFilter) {
         effort: m.effort,
         fast: "-",
         current: cfg.workers?.[type]?.defaultModel === m.slug ? "yes" : "no",
+        free: !!m.free,
+        notes: m.notes || "",
       });
     }
     rows.push({
@@ -442,14 +480,14 @@ export function listModels(cfg, typeFilter) {
     });
   }
 
-  return rows;
+  return freeOnly ? rows.filter((r) => r.free) : rows;
 }
 
 export function formatModelsTable(rows, { json } = {}) {
   if (json) return JSON.stringify(rows, null, 2);
   const printable = rows.filter((r) => !r.error);
   const errors = rows.filter((r) => r.error);
-  const lines = ["TYPE\tMODEL\tEFFORT\tFAST\tCURRENT\tLABEL"];
+  const lines = ["TYPE\tMODEL\tEFFORT\tFAST\tCURRENT\tFREE\tLABEL\tNOTES"];
   for (const r of printable) {
     lines.push([
       r.type,
@@ -457,7 +495,9 @@ export function formatModelsTable(rows, { json } = {}) {
       r.effort ?? "-",
       r.fast ?? "-",
       r.current ?? "-",
+      r.free ? "yes" : "no",
       (r.label || "").replace(/\t/g, " "),
+      (r.notes || "").replace(/\t/g, " "),
     ].join("\t"));
   }
   if (errors.length) {

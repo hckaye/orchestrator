@@ -43,15 +43,15 @@ Node.js（開発時は v25 を使用）と、使用する Agent CLI（`devin`、
 | worker  | CLI            | 既定のモデル       | effort                | パーミッション          |
 |---------|----------------|---------------------|-----------------------|---------------------|
 | devin   | `devin`        | `swe-2`             | `high`                | `dangerous`（自動）  |
-| codex   | `codex`        | `gpt-6.0-luna`      | `max`                 | 承認をバイパス       |
+| codex   | `codex`        | `gpt-6-luna`        | `max`                 | 承認をバイパス       |
 | cursor  | `cursor-agent` | `grok-4.7-medium` | `medium`          | `--yolo`             |
 | claude  | `claude`       | `claude-opus-5-5`   | `high`                | `bypassPermissions` |
 | grok    | `grok`         | `grok-4.7`          | `medium`              | `always-approve`     |
-| opencode | `opencode`    | `deepseek/deepseek-v4.1-flash` | —          | `--auto`             |
-| opencode-go | `opencode` | `deepseek-v4.1-flash`（→ `opencode-go/…`）| — | `--auto`             |
-| zen     | `opencode`     | `deepseek-v4.1-flash`（→ `opencode/…`）| —  | `--auto`             |
+| opencode | `opencode`    | `opencode/deepseek-v4.1-flash-free` | —          | `--auto`             |
+| opencode-go | `opencode` | `beam-free`（→ `opencode-go/beam-free`）| — | `--auto`             |
+| zen     | `opencode`     | `deepseek-v4.1-flash-free`（→ `opencode/deepseek-v4.1-flash-free`）| —  | `--auto`             |
 
-Commander の既定モデルは `claude-fable-5-1[1m]`、effort は `high` です。代わりに `gpt-6-astra` と `medium` も選択できます。統合ブランチのテンプレートは `integrate/${task}`、ベースブランチは `main` です。
+Commander の既定モデルは `claude-fable-5-1[1m]`、effort は `high` です。代わりに `gpt-6-astra` と `medium` も選択できます。統合ブランチのテンプレートは `integrate/${task}`、ベースブランチは `main` です。OpenCode の worker は Free モデルを既定にし、有料の DeepSeek / GLM はフォールバックとして残します。詳細は後述の [OpenCode の Free モデル](#opencode-の-free-モデル定型的な作業向け) にまとめています。
 
 worker ごとのモデルは `--model`、effort は `--effort` で起動時に変更できます。
 
@@ -61,8 +61,8 @@ worker ごとのモデルは `--model`、effort は `--effort` で起動時に�
 
 | 実装単位 | 既定の worker 候補 |
 |---|---|
-| 定型的な作業 | Cursor Grok 4.7 の `medium`、Grok CLI Grok 4.7 の `medium`、Devin SWE-2 の `high`、OpenCode DeepSeek V4.1 Flash（`opencode` / `opencode-go` / `zen`）、最後の候補として Codex GPT-6.0 Luna の `xhigh` |
-| 影響範囲が広い、重要、または難しい作業 | Cursor Grok 4.7 の `xhigh`、Grok CLI Grok 4.7 の `xhigh`、Codex GPT-6.0 Sol の `medium` |
+| 定型的な作業 | Cursor Grok 4.7 の `medium`、Grok CLI Grok 4.7 の `medium`、Devin SWE-2 の `high`、OpenCode は Free モデルを優先（`opencode` / `zen`: DeepSeek V4.1 Flash Free、`opencode-go`: Beam Free）し、有料の DeepSeek / GLM をフォールバック、最後の候補として Codex GPT-6 Luna の `xhigh` |
+| 影響範囲が広い、重要、または難しい作業 | Cursor Grok 4.7 の `xhigh`、Grok CLI Grok 4.7 の `xhigh`、Codex GPT-6.1 Sol の `medium` |
 | 間違えた場合に元に戻せない作業 | Codex GPT-6 Astra の `xhigh`、Claude Fable 5.1 の `xhigh` |
 
 元に戻せない作業向けのモデルは、固定済みのフォーマット、ABI スキーマ、生成される契約の変更、健全性の中核、公開 ABI の変更など、通常の方法では失敗から復旧できない場合だけに使用します。単に難しいだけの作業には、中段のモデルを使用します。
@@ -72,13 +72,30 @@ worker ごとのモデルは `--model`、effort は `--effort` で起動時に�
 - 設計が固まれば、あとは機械的に実装が決まるものは、この段階では設計とレビューだけを行い、実装は下の段階の worker に割り振ります。
 - どの層にあるかではなく、コード自体の性能が重要になるところ（ホットパスのアルゴリズム、アロケーション、内側のループなど）は、実装もこの段階で行います。
 
-同名モデルに複数のバージョンがある場合は、原則として数値上もっとも新しいバージョンを使用します。モデル名が異なるものには置き換えません。たとえば Opus 4.8 と Opus 5.5 が利用できる場合は Opus 5.5 を使用しますが、GPT-6.0 Luna を GPT-6.0 Sol や GPT-6 Astra に、Claude Opus 5.5 を Claude Fable 5.1 に置き換えることはできません。
+同名モデルに複数のバージョンがある場合は、原則として数値上もっとも新しいバージョンを使用します。モデル名が異なるものには置き換えません。たとえば Opus 4.8 と Opus 5.5 が利用できる場合は Opus 5.5 を使用しますが、GPT-6 Luna を GPT-6.1 Sol や GPT-6 Astra に、Claude Opus 5.5 を Claude Fable 5.1 に置き換えることはできません。
+
+Codex のカタログには `ultra` があります。これは別のエージェントへ作業を割り振る reasoning level なので、worker には使いません。
 
 Cursor worker では、Grok、Composer、Fable のモデルだけを使用できます。`cursor-agent --list-models` にほかのモデルが表示されても選択しないでください。
 
 Claude Opus は原則として実装ではなくレビューに使用します。利用できる worker が Claude だけの場合に限り、実装にも使用できます。
 
-Cursor Grok 4.7 と Grok CLI Grok 4.7 は別のプロバイダーで、並列処理の枠も独立しています。そのため、同じ段階の作業に両方を割り振れます。定型的な作業では両方とも `medium`、中段では両方とも `xhigh` を使用します。Cursor Grok と Grok CLI には、orchestrator 全体の並列数制限はありません。Devin の実装用 worker は、同じマシン上の他プロジェクトも合算し、通常は orchestrator 全体で同時に 5 個以下にします。レビュー用途には上限を設けません。作業の完了待ち、レビュー、引き継ぎなどで一時的に 5 個を超えることは許可し、CLIによるハード制限にはしません。Devin の既定モデルは SWE-2（effort `high`）で、第 2 候補として GLM 5.2 を使用できます。OpenCode は 1 つの `opencode` バイナリに 3 つの worker type があります。`opencode` は `provider/model` 形式のモデル ID をそのまま受け取り、`opencode-go` と `zen` はそれぞれ OpenCode Go（`opencode-go/…`）と OpenCode Zen（`opencode/…`）のプロバイダーに固定して、プロバイダーなしのモデル ID を受け取ります。3 つとも既定は DeepSeek V4.1 Flash（定型的な作業向け）で、第 2 候補は GLM-5.3-Flash です。
+Cursor Grok 4.7 と Grok CLI Grok 4.7 は別のプロバイダーで、並列処理の枠も独立しています。そのため、同じ段階の作業に両方を割り振れます。定型的な作業では両方とも `medium`、中段では両方とも `xhigh` を使用します。Cursor Grok と Grok CLI には、orchestrator 全体の並列数制限はありません。Devin の実装用 worker は、同じマシン上の他プロジェクトも合算し、通常は orchestrator 全体で同時に 5 個以下にします。レビュー用途には上限を設けません。作業の完了待ち、レビュー、引き継ぎなどで一時的に 5 個を超えることは許可し、CLIによるハード制限にはしません。Devin の worker は SWE-2（effort `high`）だけを使います。OpenCode は 1 つの `opencode` バイナリに 3 つの worker type があります。`opencode` は `provider/model` 形式のモデル ID をそのまま受け取り、`opencode-go` と `zen` はそれぞれ OpenCode Go（`opencode-go/…`）と OpenCode Zen（`opencode/…`）のプロバイダーに固定して、プロバイダーなしのモデル ID を受け取ります。3 つとも Free モデルを既定にします。`opencode` と `zen` は DeepSeek V4.1 Flash Free、`opencode-go` は Beam Free です。有料の DeepSeek V4.1 Flash / GLM-5.3-Flash は、Free 枠が使えないときのフォールバックとして残します。
+
+#### OpenCode の Free モデル（定型的な作業向け）
+
+Free モデルは既存の `opencode` / `opencode-go` / `zen` worker type で選ぶモデルの一種で、新しい worker type ではありません。定型作業では Free を優先し、有料枠は Free が使えないときのフォールバックにします。Free 枠はベストエフォートです。待ち行列、レート制限、alpha モデルの挙動変更を見込んでください。影響範囲が広い作業や元に戻せない作業には使いません。Free 枠が止まった場合は一度だけ `resume` し、それでもだめなら有料の DeepSeek / GLM か別プロバイダーへ切り替えます。下表の特性はカタログ上の位置づけとモデル系列の傾向に基づく選択指針で、ベンチマーク値ではありません。
+
+Zen の Free モデルは `zen --model <id>`（または `opencode --model opencode/<id>`）、OpenCode Go の Free モデルは `opencode-go --model <id>`（または `opencode --model opencode-go/<id>`）で起動します。`orchestrator models --free` で同じ一覧と特性を確認できます。`./install.sh` を再実行すると、旧来の有料 OpenCode 既定値が Free に移行されます。独自に設定した値は変更しません。
+
+| Free モデル | 起動例 | 性能特性 |
+|---|---|---|
+| DeepSeek V4.1 Flash Free | `zen --model deepseek-v4.1-flash-free`（既定） | Free 枠の第一候補。コード向け flash で `low` / `high` / `max` の reasoning variant を持ち、Free 枠では編集とテスト修正の安定性がもっとも高い。 |
+| GLM-5.3-Flash Free | `zen --model glm-5.3-flash-free` | 第 2 候補。多言語と簡潔な指示追従に強い。小さなリファクタやドキュメント向け。複数ファイルのコードでは DeepSeek よりやや弱い。 |
+| Beam Free | `opencode-go --model beam-free`（既定）または `zen --model beam-free` | 高速な汎用モデル。`low`〜`max` と variant が広く、混在した定型作業に向く。Go 経由は並列枠が別。 |
+| Nemotron 3.5 Super VL Free | `zen --model nemotron-3.5-super-vl-free` | 視覚言語モデル。UI、スクリーンショット、画像ログの解析に向く（`none`〜`xhigh`）。純粋なバックエンド論理の第一候補にはしない。 |
+| Pulse Alpha Free | `zen --model pulse-alpha-free` | alpha の高スループットモデル。探索向け。出力の網羅性が安定しないことがある。 |
+| Crouton Alpha Free | `zen --model crouton-alpha-free` | 最新 alpha。`minimal`〜`max` ともっとも variant が広い。探索や試作向けで、マージ前提の作業には使わない。 |
 
 worker は、割り当てられた作業を自分で完了します。初回実行、再開、修正、引き継ぎのすべてで、別のエージェントへ作業を割り振らないよう supervisor が指示を追加します。worker からの `orchestrator spawn` と `orchestrator handoff-spawn` も拒否するため、新しい worker を起動できるのは Commander だけです。
 
@@ -106,10 +123,10 @@ orchestrator に渡すモデル名へ `-xhigh` などの effort 名を追加し�
 Codex の正しい実行例は次のとおりです。
 
 ```bash
-orchestrator spawn codex --model gpt-6.0-luna --effort max -- "implement an important cross-cutting change"
+orchestrator spawn codex --model gpt-6-luna --effort max -- "implement an important cross-cutting change"
 ```
 
-このコマンドは、`gpt-6.0-luna` と `model_reasoning_effort="max"` を別々に Codex へ渡します。`gpt-6.0-luna-max` というモデル名は渡しません。
+このコマンドは、`gpt-6-luna` と `model_reasoning_effort="max"` を別々に Codex へ渡します。`gpt-6-luna-max` というモデル名は渡しません。
 
 ## Commander からの使い方
 
@@ -117,8 +134,7 @@ orchestrator spawn codex --model gpt-6.0-luna --effort max -- "implement an impo
 
 ```bash
 orchestrator spawn devin  --model swe-2 -- "implement /api/orders in src/api/orders.ts"
-orchestrator spawn devin  --model glm-5.2 -- "implement a routine isolated unit"
-orchestrator spawn codex  --model gpt-6.0-luna --effort max -- "implement an important cross-cutting change"
+orchestrator spawn codex  --model gpt-6-luna --effort max -- "implement an important cross-cutting change"
 orchestrator spawn codex  --model gpt-6-astra --effort xhigh -- "implement an irreversible ABI or schema change"
 orchestrator spawn claude --model claude-fable-5-1[1m] --effort xhigh -- "write an ADR for a new shared cache module; design the public API; DO NOT implement"
 orchestrator spawn claude --model claude-fable-5-1[1m] --effort xhigh -- "review the ADR for the shared cache module; report findings only, do not implement"
@@ -128,10 +144,13 @@ orchestrator spawn cursor --model grok-4.7-medium --effort xhigh -- "implement a
 orchestrator spawn claude --model claude-opus-5-5 --effort high -- "review a difficult architecture change; report findings only, do not edit files"
 orchestrator spawn grok   --model grok-4.7 --effort medium -- "review the integration tests and fix failures"
 orchestrator spawn grok   --model grok-4.7 --effort xhigh -- "implement a difficult architecture change"
-orchestrator spawn opencode    --model deepseek/deepseek-v4.1-flash -- "fix a routine lint failure"
-orchestrator spawn opencode-go --model deepseek-v4.1-flash -- "implement a routine isolated unit"
-orchestrator spawn zen    --model glm-5.3-flash -- "implement a routine isolated unit"
+orchestrator spawn opencode    -- "fix a routine lint failure"                   # 既定: Free DeepSeek V4.1 Flash Free
+orchestrator spawn opencode-go -- "implement a routine isolated unit"         # 既定: Free Beam Free
+orchestrator spawn zen    -- "implement a routine isolated unit"                 # 既定: Free DeepSeek V4.1 Flash Free
+orchestrator spawn zen    --model glm-5.3-flash-free -- "apply a small routine fix"
+orchestrator spawn zen    --model deepseek-v4.1-flash -- "fall back to paid capacity"
 
+orchestrator models --free                # Free モデルと特性の一覧
 orchestrator ls
 orchestrator wait <id> --timeout 120      # reconcile loop での短い待機（全 worker の一括待機より優先）
 orchestrator wait <id> --timeout 1800     # ID ごとにバックグラウンド通知する場合のみ、長い待機も使用可能

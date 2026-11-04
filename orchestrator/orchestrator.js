@@ -45,7 +45,7 @@ Usage:
   orchestrator archive <id>                       Remove worker state + worktree
   orchestrator archive --older-than 1d [--dry-run]
                                                   Archive all finished workers older than an age
-  orchestrator models [type] [--json]             List models (with effort info)
+  orchestrator models [type] [--free] [--json]    List models (with effort and free-tier info)
   orchestrator config [show|set <key> <value>]    View/edit config
 
 Worker types: ${WORKER_TYPES.join(", ")}
@@ -642,7 +642,7 @@ async function main() {
         console.error(`unknown type: ${typeFilter}`);
         process.exit(2);
       }
-      const rows = listModels(cfg, typeFilter || null);
+      const rows = listModels(cfg, typeFilter || null, { freeOnly: !!args.opts.free });
       console.log(formatModelsTable(rows, { json: !!args.opts.json }));
       break;
     }

@@ -6,12 +6,13 @@ const DEVIN_DEFAULT_MODEL = "swe-2";
 const DEVIN_DEFAULT_EFFORT = "high";
 const PREVIOUS_DEVIN_DEFAULT_EFFORT = "max";
 const PREVIOUS_DEVIN_DEFAULT_MODELS = new Set(["glm-5.2", "glm-5-2"]);
-const CODEX_DEFAULT_MODEL = "gpt-6.0-luna";
+const CODEX_DEFAULT_MODEL = "gpt-6-luna";
 const CODEX_DEFAULT_EFFORT = "max";
 const PREVIOUS_CODEX_DEFAULT_MODELS = new Set([
   "gpt-5.6-luna",
   "gpt-5.6-terra",
   "gpt-5.6-sol",
+  "gpt-6.0-luna",
 ]);
 const CLAUDE_DEFAULT_MODEL = "claude-opus-5-5";
 const CLAUDE_DEFAULT_EFFORT = "high";
@@ -25,9 +26,12 @@ const PREVIOUS_CURSOR_DEFAULT_MODELS = new Set([
 const GROK_DEFAULT_MODEL = "grok-4.7";
 const GROK_DEFAULT_EFFORT = "medium";
 const PREVIOUS_GROK_DEFAULT_MODELS = new Set(["grok-4.5", "grok-4.6"]);
-const OPENCODE_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
-const OPENCODE_GO_DEFAULT_MODEL = "deepseek-v4.1-flash";
-const ZEN_DEFAULT_MODEL = "deepseek-v4.1-flash";
+const OPENCODE_DEFAULT_MODEL = "opencode/deepseek-v4.1-flash-free";
+const OPENCODE_GO_DEFAULT_MODEL = "beam-free";
+const ZEN_DEFAULT_MODEL = "deepseek-v4.1-flash-free";
+const PREVIOUS_OPENCODE_DEFAULT_MODELS = new Set(["deepseek/deepseek-v4.1-flash"]);
+const PREVIOUS_OPENCODE_GO_DEFAULT_MODELS = new Set(["deepseek-v4.1-flash"]);
+const PREVIOUS_ZEN_DEFAULT_MODELS = new Set(["deepseek-v4.1-flash"]);
 const COMMANDER_DEFAULT_MODEL = "claude-fable-5-1[1m]";
 const PREVIOUS_COMMANDER_DEFAULT_MODEL = "claude-fable-5[1m]";
 
@@ -179,6 +183,12 @@ export function updateConfigDefaults(config) {
       extraArgs: [],
     };
     changed = true;
+  } else if (
+    !config.workers.opencode.defaultModel ||
+    PREVIOUS_OPENCODE_DEFAULT_MODELS.has(config.workers.opencode.defaultModel)
+  ) {
+    config.workers.opencode.defaultModel = OPENCODE_DEFAULT_MODEL;
+    changed = true;
   }
   if (!config.workers["opencode-go"]) {
     config.workers["opencode-go"] = {
@@ -190,6 +200,12 @@ export function updateConfigDefaults(config) {
       extraArgs: [],
     };
     changed = true;
+  } else if (
+    !config.workers["opencode-go"].defaultModel ||
+    PREVIOUS_OPENCODE_GO_DEFAULT_MODELS.has(config.workers["opencode-go"].defaultModel)
+  ) {
+    config.workers["opencode-go"].defaultModel = OPENCODE_GO_DEFAULT_MODEL;
+    changed = true;
   }
   if (!config.workers.zen) {
     config.workers.zen = {
@@ -200,6 +216,12 @@ export function updateConfigDefaults(config) {
       printMode: true,
       extraArgs: [],
     };
+    changed = true;
+  } else if (
+    !config.workers.zen.defaultModel ||
+    PREVIOUS_ZEN_DEFAULT_MODELS.has(config.workers.zen.defaultModel)
+  ) {
+    config.workers.zen.defaultModel = ZEN_DEFAULT_MODEL;
     changed = true;
   }
   if (config.commander?.defaultModel === PREVIOUS_COMMANDER_DEFAULT_MODEL) {
