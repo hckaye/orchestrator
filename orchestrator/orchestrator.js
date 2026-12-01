@@ -66,8 +66,8 @@ Model and effort (important):
   The worker adapter translates --effort for the selected CLI:
     devin        --model <resolved-model-id>          <base>-<level> when listed
     codex        --model <m> -c model_reasoning_effort="<level>"
-    cursor       --model <resolved-model-id>          usually <base>-<level>
-                                                       or [effort=<level>]
+    cursor       --model <m> --effort <level> (unified Grok Build 2.0), or
+                 --model <resolved-model-id> (<base>-<level> / [effort=<level>]) on legacy cursor-agent
     claude       --model <m> --effort <level>
     grok         --model <m> --effort <level>
     opencode*    run -m <provider>/<model> [--variant <level>]

@@ -10,7 +10,7 @@ import { execSync } from "node:child_process";
 import {
   applyCursorModelEffort,
   applyDevinModelEffort,
-  cursorModelSlugs,
+  cursorModelsInfo,
   devinModelSlugs,
 } from "./models.js";
 
@@ -175,14 +175,19 @@ function cursor(cfg, model, effort, prompt, cwd, interactive) {
   } else {
     argv.push(prompt);
   }
-  const effectiveModel = effort ? applyCursorModelEffort(model, effort, cursorModelSlugs(cfg.cli)) : model;
+  const info = effort ? cursorModelsInfo(cfg.cli) : null;
+  const effectiveModel = effort
+    ? applyCursorModelEffort(model, effort, info?.slugs || null, { unified: !!info?.unified })
+    : model;
   argv.push("--model", effectiveModel);
+  const passUnifiedEffort = !!(effort && info?.unified && !/^composer-/i.test(effectiveModel));
+  if (passUnifiedEffort) argv.push("--effort", effort);
   if (!interactive) {
     if (cfg.yolo) argv.push("--yolo");
     if (cfg.trust) argv.push("--trust");
   }
   if (cwd) argv.push("--workspace", cwd);
-  if (cfg.extraArgs?.length) argv.push(...cfg.extraArgs);
+  pushExtraArgs(argv, cfg, passUnifiedEffort ? effort : null);
   return { argv, env: {}, usePty: interactive, cliBin: cfg.cli };
 }
 
@@ -308,14 +313,19 @@ function resumeCursor(cfg, model, effort, chatId, prompt, cwd, interactive) {
   } else {
     argv.push(prompt);
   }
-  const effectiveModel = effort ? applyCursorModelEffort(model, effort, cursorModelSlugs(cfg.cli)) : model;
+  const info = effort ? cursorModelsInfo(cfg.cli) : null;
+  const effectiveModel = effort
+    ? applyCursorModelEffort(model, effort, info?.slugs || null, { unified: !!info?.unified })
+    : model;
   argv.push("--model", effectiveModel);
+  const passUnifiedEffort = !!(effort && info?.unified && !/^composer-/i.test(effectiveModel));
+  if (passUnifiedEffort) argv.push("--effort", effort);
   if (!interactive) {
     if (cfg.yolo) argv.push("--yolo");
     if (cfg.trust) argv.push("--trust");
   }
   if (cwd) argv.push("--workspace", cwd);
-  if (cfg.extraArgs?.length) argv.push(...cfg.extraArgs);
+  pushExtraArgs(argv, cfg, passUnifiedEffort ? effort : null);
   return { argv, env: {}, usePty: interactive, cliBin: cfg.cli };
 }
 

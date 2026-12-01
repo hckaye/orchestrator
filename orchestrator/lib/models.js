@@ -44,27 +44,41 @@ function stripEffortSuffix(model) {
   return model.replace(new RegExp(`-(?:thinking-)?(?:${tiers})(?:-fast)?$`, "i"), "");
 }
 
-// Cache of `cursor-agent --list-models` slugs, fetched at most once per process.
-let cursorSlugCache;
-export function cursorModelSlugs(cli = "cursor-agent") {
-  if (cursorSlugCache !== undefined) return cursorSlugCache;
+// Cache of `cursor-agent --list-models` result, fetched at most once per process.
+let cursorModelInfoCache;
+export function cursorModelsInfo(cli = "cursor-agent") {
+  if (cursorModelInfoCache !== undefined) return cursorModelInfoCache;
   try {
     const out = execFileSync(cli, ["--list-models"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 15000,
     });
-    const slugs = parseCursorListModels(out).map((r) => r.slug);
-    cursorSlugCache = slugs.length ? slugs : null;
+    const parsed = parseCursorListModelsDetailed(out);
+    cursorModelInfoCache = parsed.rows.length
+      ? { slugs: parsed.rows.map((r) => r.slug), unified: parsed.unified }
+      : null;
   } catch {
-    cursorSlugCache = null;
+    cursorModelInfoCache = null;
   }
-  return cursorSlugCache;
+  return cursorModelInfoCache;
 }
 
-export function applyCursorModelEffort(model, effort, knownSlugs = null) {
+export function cursorModelSlugs(cli = "cursor-agent") {
+  return cursorModelsInfo(cli)?.slugs || null;
+}
+
+export function applyCursorModelEffort(model, effort, knownSlugs = null, { unified = false } = {}) {
   if (!effort || !model) return model;
   const e = normalizeEffort(effort);
+  if (unified) {
+    // Unified Grok Build 2.0 (`cursor-agent` -> `agent-host`) accepts bare
+    // model slugs plus a separate `--effort` flag. Strip any legacy effort
+    // suffix when the bare slug is listed so `--effort` takes effect cleanly.
+    const base = stripEffortSuffix(model);
+    if (Array.isArray(knownSlugs) && knownSlugs.includes(base)) return base;
+    return model;
+  }
   // bracket-parameterized models (e.g. claude-opus-4-8[context=1m]) accept
   // an effort override inside the brackets
   const bracket = model.match(/^([^[]+)(\[.*\])$/);
@@ -163,16 +177,17 @@ export function pickWorkerRuntime(cfg, type, { model, effort } = {}) {
   return { model: baseModel, effort: resolvedEffort };
 }
 
-function parseCursorListModels(text) {
-  const rows = [];
-  for (const line of text.split("\n")) {
+export function parseCursorListModelsDetailed(text) {
+  const legacyRows = [];
+  for (const line of String(text).replace(ANSI_RE, "").split("\n")) {
     const trimmed = line.trim();
-    if (!trimmed || trimmed === "Available models") continue;
+    if (!trimmed || /^Available models:?$/i.test(trimmed)) continue;
+    if (/^[*-]\s+/.test(trimmed)) continue;
     const m = trimmed.match(/^(\S+)\s+-\s+(.+)$/);
     if (!m) continue;
     const slug = m[1];
     const label = m[2];
-    rows.push({
+    legacyRows.push({
       slug,
       label,
       effort: extractEffortFromSlug(slug),
@@ -180,7 +195,14 @@ function parseCursorListModels(text) {
       current: /\(current\)/i.test(label),
     });
   }
-  return rows;
+  if (legacyRows.length) return { rows: legacyRows, unified: false };
+  const unifiedRows = parseGrokListModels(text);
+  if (unifiedRows.length) return { rows: unifiedRows, unified: true };
+  return { rows: [], unified: false };
+}
+
+export function parseCursorListModels(text) {
+  return parseCursorListModelsDetailed(text).rows;
 }
 
 function listCursorAgentModels(cfg) {
@@ -197,21 +219,23 @@ function listCursorAgentModels(cfg) {
   }
 }
 
-function parseGrokListModels(text) {
+export function parseGrokListModels(text) {
   const rows = [];
   let defaultModel = null;
-  for (const line of text.split("\n")) {
+  for (const line of String(text).replace(ANSI_RE, "").split("\n")) {
     const trimmed = line.trim();
     const defaultLine = trimmed.match(/^Default model:\s+(\S+)/i);
     if (defaultLine) {
       defaultModel = defaultLine[1];
       continue;
     }
-    const modelLine = trimmed.match(/^\*\s+(\S+)(?:\s+\((default)\))?$/i);
+    const modelLine = trimmed.match(/^[*-]\s+(\S+)(?:\s+\((default|current)\))?$/i);
     if (!modelLine) continue;
+    const slug = modelLine[1];
+    if (slug.toLowerCase() === "default") continue;
     rows.push({
-      slug: modelLine[1],
-      label: modelLine[1],
+      slug,
+      label: slug,
       effort: "via --effort",
       fast: false,
       current: !!modelLine[2],
@@ -246,8 +270,9 @@ function listGrokAgentModels(cfg) {
 
 function classifySlugFamily(slug) {
   if (/^composer-/i.test(slug)) return "cursor";
-  // cursor-agent lists Grok 4.7 as grok-4.7-<effort>. That slug is still a
-  // Cursor worker model. The grok worker reads `grok models` separately.
+  // cursor-agent lists Grok 4.7 as grok-4.7 (unified) or grok-4.7-<effort>
+  // (legacy). That slug is still a Cursor worker model. The grok worker reads
+  // `grok models` separately.
   if (/^gpt-|^o\d/i.test(slug) || /codex/i.test(slug)) return "codex";
   if (/^claude-/i.test(slug)) return "cursor";
   return "cursor";
@@ -255,22 +280,32 @@ function classifySlugFamily(slug) {
 
 const CLAUDE_MODELS = [
   { slug: "fable", label: "Fable (latest alias)", effort: "via --effort" },
+  { slug: "claude-fable-5-2[1m]", label: "Fable 5.2 1M", effort: "via --effort" },
   { slug: "claude-fable-5-1[1m]", label: "Fable 5.1 1M", effort: "via --effort" },
   { slug: "opus", label: "Opus (latest alias)", effort: "via --effort" },
   { slug: "claude-opus-5-5", label: "Opus 5.5", effort: "via --effort" },
   { slug: "claude-opus-4-8[1m]", label: "Opus 4.8 1M", effort: "via --effort" },
   { slug: "sonnet", label: "Sonnet (latest alias)", effort: "via --effort" },
-  { slug: "claude-sonnet-5[1m]", label: "Sonnet 5 1M", effort: "via --effort" },
+  { slug: "claude-sonnet-5-5[1m]", label: "Sonnet 5.5 1M", effort: "via --effort" },
+  { slug: "claude-haiku-5-5", label: "Haiku 5.5", effort: "via --effort" },
 ];
 
 const DEVIN_MODELS = [
+  {
+    slug: "swe-2-flash",
+    label: "SWE-2 Flash",
+    effort: "via model suffix",
+    free: true,
+    notes: "Free default in Devin CLI (no plan quota); fast routine edits with medium/high/max variants.",
+  },
   { slug: "swe-2", label: "SWE-2", effort: "via model suffix" },
+  { slug: "swe-2-1", label: "SWE-2.1", effort: "via model suffix" },
 ];
 
 const CODEX_MODELS = [
   { slug: "gpt-6-luna", label: "GPT-6 Luna", effort: "via --effort" },
-  { slug: "gpt-6.1-sol", label: "GPT-6.1 Sol", effort: "via --effort" },
-  { slug: "gpt-6-astra", label: "GPT-6 Astra", effort: "via --effort" },
+  { slug: "gpt-6.2-sol", label: "GPT-6.2 Sol", effort: "via --effort" },
+  { slug: "gpt-6.2-astra", label: "GPT-6.2 Astra", effort: "via --effort" },
 ];
 
 // Free models are routine-tier choices, not separate worker types. They run
@@ -278,17 +313,27 @@ const CODEX_MODELS = [
 // the tradeoffs callers should weigh when picking one for a routine unit.
 const FREE_MODEL_NOTES = {
   "deepseek-v4.1-flash-free":
-    "Best free default: reliable code edits and test fixes; low/high/max variants.",
-  "glm-5.3-flash-free":
-    "Multilingual, concise edits; good small refactors/docs; slightly weaker multi-file code.",
+    "Best free default (zero data retention): reliable code edits and test fixes.",
+  "hy4-flash-free":
+    "Second zero-retention free option: 1M context, multimodal, fast fallback when DeepSeek Free is rate-limited.",
   "beam-free":
-    "Fast general-purpose all-rounder; wide low-max variants; good for mixed routine units.",
-  "pulse-alpha-free":
-    "Alpha high-throughput; low-risk drafts only; completeness may vary.",
-  "crouton-alpha-free":
-    "Newest alpha with the widest variant range; exploratory/prototyping only, not merge-critical.",
+    "Fast general-purpose reasoning/coding all-rounder (1M context); good for mixed routine units; Go route has separate capacity.",
   "nemotron-3.5-super-vl-free":
-    "Vision-language; UI/screenshot/image-log analysis; none-xhigh variants; not for pure backend logic.",
+    "Vision-language; UI/screenshot/image-log analysis; not for pure backend logic.",
+  "nemotron-3.5-lightning-free":
+    "Fast lightweight free model for quick, simple routine edits and checks.",
+  "mimo-v2.6-flash-free":
+    "Multimodal flash (200K context); provider may collect prompts/feedback — avoid on confidential repos.",
+  "flint-40b-free":
+    "Lightweight 40B coding model (262K context); provider may collect prompts/feedback — avoid on confidential repos.",
+  "iceman-free":
+    "Stealth model (262K context); provider may collect prompts/feedback — exploratory/non-confidential routine units only.",
+  "iceman-contributor-free":
+    "Contributor stealth model on Go route; provider may collect prompts/feedback — exploratory/non-confidential routine units only.",
+  "seaglass-alpha-free":
+    "Stealth alpha reasoning model (1M context); provider may collect prompts/feedback — exploratory/prototyping only, not merge-critical.",
+  "tidepool-alpha-free":
+    "Stealth alpha reasoning model (1M context); provider may collect prompts/feedback — exploratory/prototyping only, not merge-critical.",
 };
 
 function freeEntry(slug, label, extra = {}) {
@@ -307,13 +352,19 @@ function freeEntry(slug, label, extra = {}) {
 const OPENCODE_MODELS = [
   { slug: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash", effort: "via --variant" },
   { slug: "zhipuai/glm-5.3-flash", label: "GLM-5.3 Flash", effort: "via --variant" },
+  { slug: "zhipuai/glm-5.3", label: "GLM-5.3", effort: "via --variant" },
   freeEntry("opencode/deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash Free"),
-  freeEntry("opencode/glm-5.3-flash-free", "GLM-5.3-Flash Free"),
+  freeEntry("opencode/hy4-flash-free", "Hy4 Flash Free"),
   freeEntry("opencode/beam-free", "Beam Free"),
-  freeEntry("opencode/pulse-alpha-free", "Pulse Alpha Free"),
-  freeEntry("opencode/crouton-alpha-free", "Crouton Alpha Free"),
   freeEntry("opencode/nemotron-3.5-super-vl-free", "Nemotron 3.5 Super VL Free"),
+  freeEntry("opencode/nemotron-3.5-lightning-free", "Nemotron 3.5 Lightning Free"),
+  freeEntry("opencode/mimo-v2.6-flash-free", "MiMo V2.6 Flash Free"),
+  freeEntry("opencode/flint-40b-free", "Flint 40B Free"),
+  freeEntry("opencode/iceman-free", "Iceman Free"),
+  freeEntry("opencode/seaglass-alpha-free", "Seaglass Alpha Free"),
+  freeEntry("opencode/tidepool-alpha-free", "Tidepool Alpha Free"),
   freeEntry("opencode-go/beam-free", "Beam Free"),
+  freeEntry("opencode-go/iceman-contributor-free", "Iceman Contributor Free"),
 ];
 
 // opencode-go / zen workers pin a provider; slugs here are the bare model ids
@@ -321,23 +372,32 @@ const OPENCODE_MODELS = [
 const OPENCODE_GO_MODELS = [
   { slug: "deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash", effort: "via --variant" },
   { slug: "glm-5.3-flash", label: "GLM-5.3 Flash", effort: "via --variant" },
+  { slug: "glm-5.3", label: "GLM-5.3", effort: "via --variant" },
   { slug: "deepseek-v4-pro", label: "DeepSeek V4 Pro", effort: "via --variant" },
+  { slug: "kimi-k3.1-pro", label: "Kimi K3.1 Pro", effort: "via --variant" },
   { slug: "kimi-k3", label: "Kimi K3", effort: "via --variant" },
+  { slug: "qwen4-max", label: "Qwen4 Max", effort: "via --variant" },
   freeEntry("beam-free", "Beam Free"),
+  freeEntry("iceman-contributor-free", "Iceman Contributor Free"),
 ];
 
 const ZEN_MODELS = [
   { slug: "deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash", effort: "via --variant" },
   { slug: "glm-5.3-flash", label: "GLM-5.3 Flash", effort: "via --variant" },
-  { slug: "deepseek-v4-flash", label: "DeepSeek V4 Flash", effort: "via --variant" },
+  { slug: "glm-5.3", label: "GLM-5.3", effort: "via --variant" },
   { slug: "deepseek-v4-pro", label: "DeepSeek V4 Pro", effort: "via --variant" },
+  { slug: "kimi-k3.1-pro", label: "Kimi K3.1 Pro", effort: "via --variant" },
   { slug: "kimi-k3", label: "Kimi K3", effort: "via --variant" },
   freeEntry("deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash Free"),
-  freeEntry("glm-5.3-flash-free", "GLM-5.3-Flash Free"),
+  freeEntry("hy4-flash-free", "Hy4 Flash Free"),
   freeEntry("beam-free", "Beam Free"),
-  freeEntry("pulse-alpha-free", "Pulse Alpha Free"),
-  freeEntry("crouton-alpha-free", "Crouton Alpha Free"),
   freeEntry("nemotron-3.5-super-vl-free", "Nemotron 3.5 Super VL Free"),
+  freeEntry("nemotron-3.5-lightning-free", "Nemotron 3.5 Lightning Free"),
+  freeEntry("mimo-v2.6-flash-free", "MiMo V2.6 Flash Free"),
+  freeEntry("flint-40b-free", "Flint 40B Free"),
+  freeEntry("iceman-free", "Iceman Free"),
+  freeEntry("seaglass-alpha-free", "Seaglass Alpha Free"),
+  freeEntry("tidepool-alpha-free", "Tidepool Alpha Free"),
 ];
 
 export function listModels(cfg, typeFilter, { freeOnly = false } = {}) {
@@ -392,6 +452,8 @@ export function listModels(cfg, typeFilter, { freeOnly = false } = {}) {
         effort: m.effort,
         fast: "-",
         current: cfg.workers?.devin?.defaultModel === m.slug ? "yes" : "no",
+        free: !!m.free,
+        notes: m.notes || "",
       });
     }
     rows.push({

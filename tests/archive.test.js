@@ -19,7 +19,14 @@ import {
   resolveNpmInvocation,
   updateConfigDefaults,
 } from "../install-utils.js";
-import { applyCursorModelEffort, applyDevinModelEffort, listModels, pickWorkerRuntime } from "../orchestrator/lib/models.js";
+import {
+  applyCursorModelEffort,
+  applyDevinModelEffort,
+  listModels,
+  parseCursorListModelsDetailed,
+  parseGrokListModels,
+  pickWorkerRuntime,
+} from "../orchestrator/lib/models.js";
 import { buildCommand, buildResumeCommand, extractSessionId } from "../orchestrator/lib/cli-adapters.js";
 import { moduleDirectory } from "../orchestrator/lib/paths.js";
 import { buildOrchestratorInvocation } from "../desktop/electron/lib/orchestrator-process.js";
@@ -76,7 +83,7 @@ test("model-selection defaults expose the approved commander choices and worker 
   ));
 
   assert.deepEqual(pickWorkerRuntime(config, "devin"), {
-    model: "swe-2",
+    model: "swe-2-flash",
     effort: "high",
   });
   assert.deepEqual(pickWorkerRuntime(config, "codex"), {
@@ -88,7 +95,7 @@ test("model-selection defaults expose the approved commander choices and worker 
     effort: "high",
   });
   assert.deepEqual(pickWorkerRuntime(config, "cursor"), {
-    model: "grok-4.7-medium",
+    model: "grok-4.7",
     effort: "medium",
   });
   assert.deepEqual(pickWorkerRuntime(config, "grok"), {
@@ -108,10 +115,10 @@ test("model-selection defaults expose the approved commander choices and worker 
     effort: null,
   });
   assert.deepEqual(config.commander, {
-    defaultModel: "claude-fable-5-1[1m]",
+    defaultModel: "claude-fable-5-2[1m]",
     thinkingLevel: "high",
     alternatives: [{
-      model: "gpt-6-astra",
+      model: "gpt-6.2-astra",
       thinkingLevel: "medium",
     }],
   });
@@ -126,15 +133,18 @@ test("installer upgrades previous model defaults without replacing custom choice
       cursor: { defaultModel: "composer-2.5" },
       grok: { defaultModel: "grok-4.5" },
     },
-    commander: { defaultModel: "claude-fable-5[1m]" },
+    commander: {
+      defaultModel: "claude-fable-5[1m]",
+      alternatives: [{ model: "gpt-6-astra", thinkingLevel: "medium" }],
+    },
     permissionBridge: { patterns: { grok: [] } },
   };
   assert.equal(updateConfigDefaults(legacy), true);
-  assert.equal(legacy.workers.devin.defaultModel, "swe-2");
+  assert.equal(legacy.workers.devin.defaultModel, "swe-2-flash");
   assert.equal(legacy.workers.devin.defaultEffort, "high");
   assert.equal(legacy.workers.codex.defaultModel, "gpt-6-luna");
   assert.equal(legacy.workers.claude.defaultModel, "claude-opus-5-5");
-  assert.equal(legacy.workers.cursor.defaultModel, "grok-4.7-medium");
+  assert.equal(legacy.workers.cursor.defaultModel, "grok-4.7");
   assert.equal(legacy.workers.cursor.defaultEffort, "medium");
   assert.equal(legacy.workers.grok.defaultModel, "grok-4.7");
   assert.equal(legacy.workers.grok.defaultEffort, "medium");
@@ -144,7 +154,8 @@ test("installer upgrades previous model defaults without replacing custom choice
   assert.equal(legacy.workers.zen.provider, "opencode");
   assert.equal(legacy.workers.zen.defaultModel, "deepseek-v4.1-flash-free");
   assert.ok(legacy.permissionBridge.patterns["opencode-go"].length > 0);
-  assert.equal(legacy.commander.defaultModel, "claude-fable-5-1[1m]");
+  assert.equal(legacy.commander.defaultModel, "claude-fable-5-2[1m]");
+  assert.equal(legacy.commander.alternatives[0].model, "gpt-6.2-astra");
 
   const previousGrok = {
     workers: {
@@ -153,14 +164,25 @@ test("installer upgrades previous model defaults without replacing custom choice
     },
   };
   assert.equal(updateConfigDefaults(previousGrok), true);
-  assert.equal(previousGrok.workers.cursor.defaultModel, "grok-4.7-medium");
+  assert.equal(previousGrok.workers.cursor.defaultModel, "grok-4.7");
   assert.equal(previousGrok.workers.cursor.defaultEffort, "medium");
   assert.equal(previousGrok.workers.grok.defaultModel, "grok-4.7");
   assert.equal(previousGrok.workers.grok.defaultEffort, "medium");
 
+  const previousCursorTiered = {
+    workers: {
+      cursor: { defaultModel: "grok-4.7-medium", defaultEffort: "medium" },
+    },
+    commander: { defaultModel: "claude-fable-5-1[1m]" },
+  };
+  assert.equal(updateConfigDefaults(previousCursorTiered), true);
+  assert.equal(previousCursorTiered.workers.cursor.defaultModel, "grok-4.7");
+  assert.equal(previousCursorTiered.workers.cursor.defaultEffort, "medium");
+  assert.equal(previousCursorTiered.commander.defaultModel, "claude-fable-5-2[1m]");
+
   const legacyVariant = { workers: { devin: { defaultModel: "glm-5-2" } } };
   assert.equal(updateConfigDefaults(legacyVariant), true);
-  assert.equal(legacyVariant.workers.devin.defaultModel, "swe-2");
+  assert.equal(legacyVariant.workers.devin.defaultModel, "swe-2-flash");
 
   const previousCodexDefault = {
     workers: { codex: { defaultModel: "gpt-6.0-luna" } },
@@ -172,6 +194,7 @@ test("installer upgrades previous model defaults without replacing custom choice
     workers: { devin: { defaultModel: "swe-2", defaultEffort: "max" } },
   };
   assert.equal(updateConfigDefaults(previousSweDefault), true);
+  assert.equal(previousSweDefault.workers.devin.defaultModel, "swe-2-flash");
   assert.equal(previousSweDefault.workers.devin.defaultEffort, "high");
 
   const previousOpenCodeDefaults = {
@@ -245,6 +268,13 @@ test("worker prompts and environment prohibit nested worker dispatch", () => {
 
 test("Devin effort resolves to the listed <base>-<level> model variant", () => {
   const slugs = [
+    "swe-2-flash-medium",
+    "swe-2-flash-high",
+    "swe-2-flash-max",
+    "swe-2-1-medium",
+    "swe-2-1-high",
+    "swe-2-1-xhigh",
+    "swe-2-1-max",
     "swe-2-high",
     "swe-2-medium",
     "swe-2-max",
@@ -256,6 +286,11 @@ test("Devin effort resolves to the listed <base>-<level> model variant", () => {
     "glm-5-2-max-1m",
     "adaptive",
   ];
+  assert.equal(applyDevinModelEffort("swe-2-flash", "high", slugs), "swe-2-flash-high");
+  assert.equal(applyDevinModelEffort("swe-2-flash", "medium", slugs), "swe-2-flash-medium");
+  assert.equal(applyDevinModelEffort("swe-2-flash", "max", slugs), "swe-2-flash-max");
+  assert.equal(applyDevinModelEffort("swe-2-1", "xhigh", slugs), "swe-2-1-xhigh");
+  assert.equal(applyDevinModelEffort("swe-2.1", "high", slugs), "swe-2-1-high");
   assert.equal(applyDevinModelEffort("swe-2", "max", slugs), "swe-2-max");
   assert.equal(applyDevinModelEffort("swe-2", "medium", slugs), "swe-2-medium");
   assert.equal(applyDevinModelEffort("swe-2-max", "high", slugs), "swe-2-high");
@@ -307,39 +342,56 @@ test("opencode workers prefix bare models with the pinned provider and map effor
   );
 });
 
-test("OpenCode free models are listed as routine-tier choices with tradeoff notes", () => {
+test("OpenCode and Devin free models are listed as routine-tier choices with tradeoff notes", () => {
   const cfg = {
     workers: {
+      devin: { defaultModel: "swe-2-flash" },
       opencode: { defaultModel: "deepseek/deepseek-v4.1-flash" },
       "opencode-go": { defaultModel: "deepseek-v4.1-flash" },
       zen: { defaultModel: "deepseek-v4.1-flash" },
     },
   };
 
+  const devinFree = listModels(cfg, "devin", { freeOnly: true });
+  assert.deepEqual(devinFree.map((row) => row.slug), ["swe-2-flash"]);
+  assert.match(devinFree[0].notes, /Free default in Devin CLI/);
+
   const zen = listModels(cfg, "zen", { freeOnly: true });
-  assert.equal(zen.length, 6);
+  assert.equal(zen.length, 10);
   assert.ok(zen.every((row) => row.type === "zen" && row.free));
   assert.deepEqual(zen.map((row) => row.slug), [
     "deepseek-v4.1-flash-free",
-    "glm-5.3-flash-free",
+    "hy4-flash-free",
     "beam-free",
-    "pulse-alpha-free",
-    "crouton-alpha-free",
     "nemotron-3.5-super-vl-free",
+    "nemotron-3.5-lightning-free",
+    "mimo-v2.6-flash-free",
+    "flint-40b-free",
+    "iceman-free",
+    "seaglass-alpha-free",
+    "tidepool-alpha-free",
   ]);
   const deepseek = zen.find((row) => row.slug === "deepseek-v4.1-flash-free");
   assert.ok(deepseek);
   assert.match(deepseek.notes, /Best free default/);
+  const hy4 = zen.find((row) => row.slug === "hy4-flash-free");
+  assert.ok(hy4);
+  assert.match(hy4.notes, /zero-retention/i);
+  const seaglass = zen.find((row) => row.slug === "seaglass-alpha-free");
+  assert.ok(seaglass);
+  assert.match(seaglass.notes, /collect prompts/i);
 
   const go = listModels(cfg, "opencode-go", { freeOnly: true }).map((row) => row.slug);
-  assert.deepEqual(go, ["beam-free"]);
+  assert.deepEqual(go, ["beam-free", "iceman-contributor-free"]);
 
   const full = listModels(cfg, "opencode", { freeOnly: true }).map((row) => row.slug);
   assert.ok(full.includes("opencode/deepseek-v4.1-flash-free"));
+  assert.ok(full.includes("opencode/hy4-flash-free"));
   assert.ok(full.includes("opencode-go/beam-free"));
+  assert.ok(full.includes("opencode-go/iceman-contributor-free"));
 });
 
-test("Grok 4.7 defaults select the requested tier and explicit older models remain allowed", () => {
+test("Grok Build 2.0 unified model listing and legacy Cursor effort resolution both work", () => {
   assert.equal(
     applyCursorModelEffort(
       "grok-4.7-medium",
@@ -350,11 +402,69 @@ test("Grok 4.7 defaults select the requested tier and explicit older models rema
   );
   assert.equal(
     applyCursorModelEffort(
+      "grok-4.7",
+      "medium",
+      ["grok-4.7-medium", "grok-4.7-xhigh"]
+    ),
+    "grok-4.7-medium"
+  );
+  assert.equal(
+    applyCursorModelEffort(
+      "grok-4.7-medium",
+      "xhigh",
+      ["grok-4.7", "composer-2.5", "claude-fable-5-2"],
+      { unified: true }
+    ),
+    "grok-4.7"
+  );
+  assert.equal(
+    applyCursorModelEffort(
       "cursor-grok-4.6-medium",
       "xhigh",
       ["cursor-grok-4.6-medium", "cursor-grok-4.6-xhigh"]
     ),
     "cursor-grok-4.6-xhigh"
+  );
+
+  const unifiedOutput = [
+    "You are logged in with cursor.com.",
+    "",
+    "Default model: gemini-4-neon",
+    "",
+    "Available models:",
+    "  - default",
+    "  - grok-4.7",
+    "  - composer-2.5",
+    "  * gemini-4-neon (default)",
+    "  - claude-fable-5-2",
+  ].join("\n");
+  const parsedUnified = parseCursorListModelsDetailed(unifiedOutput);
+  assert.equal(parsedUnified.unified, true);
+  assert.deepEqual(
+    parsedUnified.rows.map((r) => r.slug),
+    ["grok-4.7", "composer-2.5", "gemini-4-neon", "claude-fable-5-2"]
+  );
+  assert.equal(
+    parsedUnified.rows.find((r) => r.slug === "gemini-4-neon")?.current,
+    true
+  );
+
+  const parsedGrok = parseGrokListModels(unifiedOutput);
+  assert.deepEqual(
+    parsedGrok.map((r) => r.slug),
+    ["grok-4.7", "composer-2.5", "gemini-4-neon", "claude-fable-5-2"]
+  );
+
+  const legacyOutput = [
+    "Available models",
+    "grok-4.7-medium - Grok 4.7 Medium (current)",
+    "composer-2.5 - Composer 2.5",
+  ].join("\n");
+  const parsedLegacy = parseCursorListModelsDetailed(legacyOutput);
+  assert.equal(parsedLegacy.unified, false);
+  assert.deepEqual(
+    parsedLegacy.rows.map((r) => r.slug),
+    ["grok-4.7-medium", "composer-2.5"]
   );
 
   const config = {

@@ -2,10 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 const NPM_COMMANDS = new Set(["npm", "npx"]);
-const DEVIN_DEFAULT_MODEL = "swe-2";
+const DEVIN_DEFAULT_MODEL = "swe-2-flash";
 const DEVIN_DEFAULT_EFFORT = "high";
 const PREVIOUS_DEVIN_DEFAULT_EFFORT = "max";
-const PREVIOUS_DEVIN_DEFAULT_MODELS = new Set(["glm-5.2", "glm-5-2"]);
+const PREVIOUS_DEVIN_DEFAULT_MODELS = new Set(["glm-5.2", "glm-5-2", "swe-2"]);
 const CODEX_DEFAULT_MODEL = "gpt-6-luna";
 const CODEX_DEFAULT_EFFORT = "max";
 const PREVIOUS_CODEX_DEFAULT_MODELS = new Set([
@@ -17,11 +17,12 @@ const PREVIOUS_CODEX_DEFAULT_MODELS = new Set([
 const CLAUDE_DEFAULT_MODEL = "claude-opus-5-5";
 const CLAUDE_DEFAULT_EFFORT = "high";
 const PREVIOUS_CLAUDE_DEFAULT_MODELS = new Set(["claude-opus-5"]);
-const CURSOR_DEFAULT_MODEL = "grok-4.7-medium";
+const CURSOR_DEFAULT_MODEL = "grok-4.7";
 const CURSOR_DEFAULT_EFFORT = "medium";
 const PREVIOUS_CURSOR_DEFAULT_MODELS = new Set([
   "composer-2.5",
   "cursor-grok-4.6-medium",
+  "grok-4.7-medium",
 ]);
 const GROK_DEFAULT_MODEL = "grok-4.7";
 const GROK_DEFAULT_EFFORT = "medium";
@@ -32,8 +33,13 @@ const ZEN_DEFAULT_MODEL = "deepseek-v4.1-flash-free";
 const PREVIOUS_OPENCODE_DEFAULT_MODELS = new Set(["deepseek/deepseek-v4.1-flash"]);
 const PREVIOUS_OPENCODE_GO_DEFAULT_MODELS = new Set(["deepseek-v4.1-flash"]);
 const PREVIOUS_ZEN_DEFAULT_MODELS = new Set(["deepseek-v4.1-flash"]);
-const COMMANDER_DEFAULT_MODEL = "claude-fable-5-1[1m]";
-const PREVIOUS_COMMANDER_DEFAULT_MODEL = "claude-fable-5[1m]";
+const COMMANDER_DEFAULT_MODEL = "claude-fable-5-2[1m]";
+const PREVIOUS_COMMANDER_DEFAULT_MODELS = new Set([
+  "claude-fable-5[1m]",
+  "claude-fable-5-1[1m]",
+]);
+const COMMANDER_ALTERNATIVE_MODEL = "gpt-6.2-astra";
+const PREVIOUS_COMMANDER_ALTERNATIVE_MODELS = new Set(["gpt-6-astra"]);
 
 const WORKER_AGENT_TARGETS = [
   { command: "devin", agent: "devin" },
@@ -224,9 +230,17 @@ export function updateConfigDefaults(config) {
     config.workers.zen.defaultModel = ZEN_DEFAULT_MODEL;
     changed = true;
   }
-  if (config.commander?.defaultModel === PREVIOUS_COMMANDER_DEFAULT_MODEL) {
+  if (PREVIOUS_COMMANDER_DEFAULT_MODELS.has(config.commander?.defaultModel)) {
     config.commander.defaultModel = COMMANDER_DEFAULT_MODEL;
     changed = true;
+  }
+  if (Array.isArray(config.commander?.alternatives)) {
+    for (const alt of config.commander.alternatives) {
+      if (PREVIOUS_COMMANDER_ALTERNATIVE_MODELS.has(alt?.model)) {
+        alt.model = COMMANDER_ALTERNATIVE_MODEL;
+        changed = true;
+      }
+    }
   }
 
   config.permissionBridge ||= {};

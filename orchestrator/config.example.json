@@ -5,7 +5,7 @@
   "workers": {
     "devin": {
       "cli": "devin",
-      "defaultModel": "swe-2",
+      "defaultModel": "swe-2-flash",
       "defaultEffort": "high",
       "permissionMode": "dangerous",
       "printMode": true,
@@ -22,7 +22,7 @@
     },
     "cursor": {
       "cli": "cursor-agent",
-      "defaultModel": "grok-4.7-medium",
+      "defaultModel": "grok-4.7",
       "defaultEffort": "medium",
       "yolo": true,
       "trust": true,
@@ -71,11 +71,11 @@
     }
   },
   "commander": {
-    "defaultModel": "claude-fable-5-1[1m]",
+    "defaultModel": "claude-fable-5-2[1m]",
     "thinkingLevel": "high",
     "alternatives": [
       {
-        "model": "gpt-6-astra",
+        "model": "gpt-6.2-astra",
         "thinkingLevel": "medium"
       }
     ]

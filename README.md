@@ -42,28 +42,28 @@ Defaults in `~/.orchestrator/config.json`:
 
 | worker  | CLI            | default model       | effort                | permission          |
 |---------|----------------|---------------------|-----------------------|---------------------|
-| devin   | `devin`        | `swe-2`             | `high`                | `dangerous` (auto)  |
+| devin   | `devin`        | `swe-2-flash`       | `high`                | `dangerous` (auto)  |
 | codex   | `codex`        | `gpt-6-luna`        | `max`                 | bypass approvals    |
-| cursor  | `cursor-agent` | `grok-4.7-medium` | `medium`          | `--yolo`            |
+| cursor  | `cursor-agent` | `grok-4.7`          | `medium`              | `--yolo`            |
 | claude  | `claude`       | `claude-opus-5-5`   | `high`                | `bypassPermissions` |
 | grok    | `grok`         | `grok-4.7`          | `medium`              | `always-approve`    |
 | opencode | `opencode`    | `opencode/deepseek-v4.1-flash-free` | —          | `--auto`            |
 | opencode-go | `opencode` | `beam-free` (→ `opencode-go/beam-free`) | — | `--auto`            |
 | zen     | `opencode`     | `deepseek-v4.1-flash-free` (→ `opencode/deepseek-v4.1-flash-free`) | —  | `--auto`            |
 
-Commander default model: `claude-fable-5-1[1m]` at high effort. `gpt-6-astra` at medium is the alternative Commander choice. Integration branch template: `integrate/${task}`, base: `main`. OpenCode workers default to free models; paid DeepSeek/GLM remain fallbacks. See [OpenCode free models](#opencode-free-models-routine-tier).
+Commander default model: `claude-fable-5-2[1m]` at high effort. `gpt-6.2-astra` at medium is the alternative Commander choice. Integration branch template: `integrate/${task}`, base: `main`. Devin defaults to free `swe-2-flash` (with paid `swe-2` / `swe-2-1` as fallbacks), and OpenCode workers default to free models (with paid DeepSeek/GLM/Kimi as fallbacks). See [OpenCode free models](#opencode-free-models-routine-tier).
 
 Override a worker's model per-spawn with `--model` and its effort with `--effort`.
 
 ### Default model-selection policy
 
-Classify each unit before dispatching it. These are selection defaults, not a requirement to use every listed provider:
+Classify each unit before dispatching it. For routine (low-tier) units, actively prioritize free models on **Devin** and **OpenCode** first; **Claude**, **Codex**, and **Cursor** (as well as **Grok**) use paid models directly. These are selection defaults, not a requirement to use every listed provider:
 
 | Unit | Default worker choices |
 |---|---|
-| Routine | Cursor Grok 4.7 at `medium`; Grok CLI Grok 4.7 at `medium`; Devin SWE-2 at `high`; OpenCode free models first (`opencode` / `zen`: DeepSeek V4.1 Flash Free, `opencode-go`: Beam Free), with paid DeepSeek / GLM as fallback; Codex GPT-6 Luna at `xhigh` as the lowest-priority choice |
-| Wide-impact, important, or difficult | Cursor Grok 4.7 at `xhigh`; Grok CLI Grok 4.7 at `xhigh`; Codex GPT-6.1 Sol at `medium` |
-| Irreversible if wrong | Codex GPT-6 Astra at `xhigh`; Claude Fable 5.1 at `xhigh` |
+| Routine (low tier) | **Free first:** Devin SWE-2 Flash at `high` (Free) and OpenCode free models (`opencode` / `zen`: DeepSeek V4.1 Flash Free or Hy4 Flash Free, `opencode-go`: Beam Free). **Paid secondary/fallback:** Cursor Composer 2.5 (`composer-2.5`, low tier only); Cursor Grok 4.7 at `medium`; Cursor Gemini 4 Argon (`gemini-4-argon`) / Hydrogen (`gemini-4-hydrogen`) at `medium`; Grok CLI Grok 4.7 at `medium`; paid Devin SWE-2 / SWE-2.1 or paid OpenCode DeepSeek / GLM; Codex GPT-6 Luna at `xhigh` as the lowest-priority choice |
+| Wide-impact, important, or difficult | Cursor Grok 4.7 at `xhigh`; Cursor Gemini 4 Neon (`gemini-4-neon`) at `high` / `xhigh`; Grok CLI Grok 4.7 at `xhigh`; Codex GPT-6.2 Sol at `medium` |
+| Irreversible if wrong | Codex GPT-6.2 Astra at `xhigh`; Claude Fable 5.2 at `xhigh`; Cursor Gemini 4 Carbon (`gemini-4-carbon`) at `xhigh` |
 
 The irreversible tier is only for units whose failure cannot be recovered normally, such as frozen formats, ABI schemas, generated-contract changes, core soundness, or public ABI changes. Ordinary difficult work stays in the middle tier.
 
@@ -72,34 +72,38 @@ Also use this tier for new general-purpose modules, libraries the rest of the co
 - If a settled design determines the implementation mechanically, this tier does design and review only. Dispatch implementation to a lower tier.
 - If the performance of the code itself matters (inner loops, allocations, hot-path algorithms), keep implementation on this tier. Do not choose this tier just because the work sits in a given architectural layer.
 
-When multiple versions of the same named model are available, use the numerically newest version by default. The model name is a strict boundary: choose Opus 5.5 over Opus 4.8, but do not replace GPT-6 Luna with GPT-6.1 Sol or GPT-6 Astra, or Claude Opus 5.5 with Claude Fable 5.1.
+When multiple versions of the same named model are available, use the numerically newest version by default. The model name is a strict boundary: choose Opus 5.5 over Opus 4.8, Fable 5.2 over Fable 5.1, GPT-6.2 Sol over GPT-6.1 Sol, and GPT-6.2 Astra over GPT-6 Astra, but do not replace GPT-6 Luna with GPT-6.2 Sol or GPT-6.2 Astra, Claude Opus 5.5 with Claude Fable 5.2, or Gemini 4 Hydrogen/Argon/Neon/Carbon with each other.
 
 Codex lists `ultra`, a reasoning level that delegates tasks to other agents. Do not use it for a worker.
 
-Cursor workers may use only Grok, Composer, or Fable model families. Do not select any other model family for Cursor, even if `cursor-agent --list-models` lists it.
+Cursor workers may use only Grok, Composer (`composer-2.5`), Fable (`claude-fable-5-2`), or Gemini (`gemini-4-*`) model families. Do not select any other model family for Cursor, even if `cursor-agent --list-models` lists it. Use `composer-2.5` on Cursor **only for routine (low-tier) units** — never for wide-impact/difficult middle-tier or irreversible-tier work (Composer 2.5 has no effort levels, so the adapter omits `--effort` for it). For Gemini on Cursor, match the tier: `gemini-4-argon` / `gemini-4-hydrogen` for routine fallback, `gemini-4-neon` (`high` / `xhigh`) for middle tier, and `gemini-4-carbon` (`xhigh`) for irreversible tier.
 
 Use Claude Opus primarily as a reviewer, not as an implementation worker. It may implement only when Claude is the only usable worker provider.
 
-Cursor Grok 4.7 and Grok CLI Grok 4.7 are separate providers with independent parallel capacity, so both may be dispatched in the same tier. Both use `medium` in the routine tier and `xhigh` in the middle tier. Cursor Grok and Grok CLI have no orchestrator-wide parallel limit. Normally keep Devin implementation workers at five or fewer across the entire orchestrator, including workers belonging to other projects on the same machine. Reviewer use is unlimited, and brief overlap above five is allowed while work is finishing, being reviewed, or handed off; five is an operating target rather than a CLI-enforced hard cap. Devin workers use SWE-2 at `high` effort. OpenCode contributes three worker types over the single `opencode` binary: `opencode` takes a full `provider/model` id, while `opencode-go` and `zen` pin the OpenCode Go (`opencode-go/…`) and OpenCode Zen (`opencode/…`) providers and take a bare model id. All three default to the free tier: `opencode` and `zen` use DeepSeek V4.1 Flash Free, and `opencode-go` uses Beam Free. Paid DeepSeek V4.1 Flash / GLM-5.3-Flash remain fallbacks when free capacity is unavailable.
+Both `cursor` (`cursor-agent`) and `grok` (`grok`) worker types are supported. Both use `grok-4.7` at `medium` in the routine tier and `xhigh` in the middle tier, with no orchestrator-wide parallel limit. Note that Grok Build 2.0 unified `cursor-agent` and `grok` into one `agent-host` binary: on unified installs, both worker types share the same underlying account/provider and capacity, whereas environments still running separate legacy `cursor-agent` and `grok` binaries have independent capacity. Normally keep Devin implementation workers at five or fewer across the entire orchestrator, including workers belonging to other projects on the same machine. Reviewer use is unlimited, and brief overlap above five is allowed while work is finishing, being reviewed, or handed off; five is an operating target rather than a CLI-enforced hard cap. Devin workers default to free `SWE-2 Flash` (`swe-2-flash`) at `high` effort (no plan quota consumed in Devin CLI); paid `SWE-2` (`swe-2`) and `SWE-2.1` (`swe-2-1`) remain available as explicit fallbacks when stronger reasoning is needed. OpenCode contributes three worker types over the single `opencode` binary: `opencode` takes a full `provider/model` id, while `opencode-go` and `zen` pin the OpenCode Go (`opencode-go/…`) and OpenCode Zen (`opencode/…`) providers and take a bare model id. All three default to the free tier: `opencode` and `zen` use DeepSeek V4.1 Flash Free (with Hy4 Flash Free as the second zero-retention option), and `opencode-go` uses Beam Free. Paid DeepSeek V4.1 Flash / GLM-5.3-Flash / Kimi K3.1 Pro remain fallbacks when free capacity is unavailable.
 
 #### OpenCode free models (routine tier)
 
-Free models are model choices on the existing `opencode` / `opencode-go` / `zen` worker types, not separate worker types. They are the default for routine OpenCode units, not a last resort. Free capacity is best-effort: expect queueing, rate limits, and alpha-model behavior changes. Never use a free model for wide-impact or irreversible work. If free capacity stalls, resume once, then fall back to paid DeepSeek/GLM or another provider. The characteristics below are selection guidance from catalog positioning and family behavior, not benchmark scores.
+For routine (low-tier) units, actively use free models on **OpenCode** (`opencode` / `opencode-go` / `zen`) and **Devin** (`swe-2-flash` at `high`) before spending paid quota, while **Claude**, **Codex**, and **Cursor** stay on paid models. On OpenCode, free models are model choices on the existing `opencode` / `opencode-go` / `zen` worker types, not separate worker types. Free capacity is best-effort: expect queueing, rate limits, and model rotation or behavior changes on alpha/stealth models. Never use a free model for wide-impact or irreversible work. Watch data-retention differences: `deepseek-v4.1-flash-free` and `hy4-flash-free` advertise zero data retention, whereas several rotating/alpha/stealth free models collect prompts and feedback for model improvement — avoid those on confidential or private repositories. If free capacity stalls, resume once (or switch between free Devin and OpenCode routes), then fall back to paid Devin `swe-2` / `swe-2-1`, paid DeepSeek/GLM, or paid Cursor/Grok. The characteristics below are selection guidance from catalog positioning and family behavior, not benchmark scores.
 
-Use `zen --model <id>` (or `opencode --model opencode/<id>`) for Zen free models, and `opencode-go --model <id>` (or `opencode --model opencode-go/<id>`) for Go free models. `orchestrator models --free` lists this catalog with the same notes. Re-running `./install.sh` migrates the old paid OpenCode defaults to these free ids; custom config values are left alone.
+Use `zen --model <id>` (or `opencode --model opencode/<id>`) for Zen free models, and `opencode-go --model <id>` (or `opencode --model opencode-go/<id>`) for Go free models. `orchestrator models --free` lists the free catalog (Devin SWE-2 Flash plus the OpenCode free models) with the same notes. Re-running `./install.sh` migrates old defaults to the current defaults; custom config values are left alone.
 
 | Free model | Invocation | Characteristics |
 |---|---|---|
-| DeepSeek V4.1 Flash Free | `zen --model deepseek-v4.1-flash-free` (default) | Best free default. Code-oriented flash with `low`/`high`/`max` variants; strongest routine edit/test reliability in the free set. |
-| GLM-5.3-Flash Free | `zen --model glm-5.3-flash-free` | Second option. Multilingual and concise; good for small refactors/docs; slightly weaker than DeepSeek on multi-file code. |
-| Beam Free | `opencode-go --model beam-free` (default) or `zen --model beam-free` | Fast general-purpose all-rounder with a wide `low`–`max` range; good for mixed routine units. The Go route has separate capacity. |
+| DeepSeek V4.1 Flash Free | `zen --model deepseek-v4.1-flash-free` (default) | Best free default (zero data retention). Code-oriented flash; strongest routine edit/test reliability in the free set. |
+| Hy4 Flash Free | `zen --model hy4-flash-free` | Second zero-retention option. 1M context, multimodal, fast; solid fallback when DeepSeek Free is rate-limited. |
+| Beam Free | `opencode-go --model beam-free` (default) or `zen --model beam-free` | Fast general-purpose reasoning/coding all-rounder (1M context); good for mixed routine units. The Go route has separate capacity. |
 | Nemotron 3.5 Super VL Free | `zen --model nemotron-3.5-super-vl-free` | Vision-language; good for UI, screenshot, and image-log analysis; not a first choice for pure backend logic. |
-| Pulse Alpha Free | `zen --model pulse-alpha-free` | Alpha high-throughput; exploratory only; completeness may vary. |
-| Crouton Alpha Free | `zen --model crouton-alpha-free` | Newest alpha with the widest variant range; exploratory/prototyping only, never merge-critical. |
+| Nemotron 3.5 Lightning Free | `zen --model nemotron-3.5-lightning-free` | Fast lightweight free model for quick, simple routine edits and checks. |
+| MiMo V2.6 Flash Free | `zen --model mimo-v2.6-flash-free` | Multimodal flash (200K context). Provider may collect prompts/feedback — avoid on confidential repos. |
+| Flint 40B Free | `zen --model flint-40b-free` | Lightweight 40B coding model (262K context). Provider may collect prompts/feedback — avoid on confidential repos. |
+| Iceman Free / Contributor Free | `zen --model iceman-free` or `opencode-go --model iceman-contributor-free` | Stealth free model (262K context). Provider may collect prompts/feedback — exploratory/non-confidential routine units only. |
+| Seaglass Alpha Free | `zen --model seaglass-alpha-free` | Stealth alpha reasoning model (1M context). Provider may collect prompts/feedback — exploratory/prototyping only, never merge-critical or confidential. |
+| Tidepool Alpha Free | `zen --model tidepool-alpha-free` | Stealth alpha reasoning model (1M context). Provider may collect prompts/feedback — exploratory/prototyping only, never merge-critical or confidential. |
 
 Workers must complete their assigned unit directly. The supervisor adds this restriction to every initial, resumed, revised, and handed-off prompt. A worker process also cannot run `orchestrator spawn` or `orchestrator handoff-spawn`, so only the Commander can create workers.
 
-Use either Claude Fable 5.1 1M at `high` or GPT-6 Astra at `medium` for the Commander; Fable/high is the config default and Astra/medium is its alternative. The `commander` config entry is advisory because orchestrator does not launch or replace the invoking session, so select one of these models when starting the session when the host supports it. The three tiers above apply to dispatched workers, not to the Commander.
+Use either Claude Fable 5.2 1M at `high` or GPT-6.2 Astra at `medium` for the Commander; Fable/high is the config default and Astra/medium is its alternative. The `commander` config entry is advisory because orchestrator does not launch or replace the invoking session, so select one of these models when starting the session when the host supports it. The three tiers above apply to dispatched workers, not to the Commander.
 
 ### Model and effort flags
 
@@ -113,9 +117,9 @@ Do not append `-xhigh` (or another effort name) to the model passed to `orchestr
 
 | Worker | Underlying form |
 |---|---|
-| Devin | `--model <resolved-model-id>`; effort resolves to a listed `<base>-<level>` variant (e.g. `swe-2-high`), unchanged when no variant exists |
+| Devin | `--model <resolved-model-id>`; effort resolves to a listed `<base>-<level>` variant (e.g. `swe-2-flash-high`, `swe-2-1-high`), unchanged when no variant exists |
 | Codex | `--model <m> -c 'model_reasoning_effort="<level>"'`; Codex CLI has no `--effort` flag |
-| Cursor | resolves the model ID to a listed `<base>-<level>` or `[effort=<level>]` variant when available |
+| Cursor | `--model <m> --effort <level>` on unified Grok Build 2.0, or resolves to a listed `<base>-<level>` / `[effort=<level>]` variant on legacy `cursor-agent` |
 | Claude | `--model <m> --effort <level>` |
 | Grok | `--model <m> --effort <level>` (`--effort` aliases `--reasoning-effort`) |
 | OpenCode | `opencode run -m <provider>/<model> [--variant <level>]`; `opencode-go`/`zen` prepend their provider to a bare model id |
@@ -133,21 +137,25 @@ This passes `gpt-6-luna` and `model_reasoning_effort="max"` separately to Codex.
 The skill (`skill/SKILL.md`) is the full reference. Quick form:
 
 ```bash
-orchestrator spawn devin  --model swe-2 -- "implement /api/orders in src/api/orders.ts"
+orchestrator spawn devin  --model swe-2-flash -- "implement /api/orders in src/api/orders.ts"
 orchestrator spawn codex  --model gpt-6-luna --effort max -- "implement an important cross-cutting change"
-orchestrator spawn codex  --model gpt-6-astra --effort xhigh -- "implement an irreversible ABI or schema change"
-orchestrator spawn claude --model claude-fable-5-1[1m] --effort xhigh -- "write an ADR for a new shared cache module; design the public API; DO NOT implement"
-orchestrator spawn claude --model claude-fable-5-1[1m] --effort xhigh -- "review the ADR for the shared cache module; report findings only, do not implement"
-orchestrator spawn codex  --model gpt-6-astra --effort xhigh -- "implement the hot-path lookup in the shared cache; the performance of this code matters"
-orchestrator spawn cursor --model grok-4.7-medium --effort medium -- "build OrdersForm in src/ui/OrdersForm.tsx"
-orchestrator spawn cursor --model grok-4.7-medium --effort xhigh -- "implement a difficult architecture change"
+orchestrator spawn codex  --model gpt-6.2-sol --effort medium -- "implement a difficult cross-cutting refactor"
+orchestrator spawn codex  --model gpt-6.2-astra --effort xhigh -- "implement an irreversible ABI or schema change"
+orchestrator spawn claude --model claude-fable-5-2[1m] --effort xhigh -- "write an ADR for a new shared cache module; design the public API; DO NOT implement"
+orchestrator spawn claude --model claude-fable-5-2[1m] --effort xhigh -- "review the ADR for the shared cache module; report findings only, do not implement"
+orchestrator spawn codex  --model gpt-6.2-astra --effort xhigh -- "implement the hot-path lookup in the shared cache; the performance of this code matters"
+orchestrator spawn cursor --model composer-2.5 -- "build a routine OrdersForm in src/ui/OrdersForm.tsx"
+orchestrator spawn cursor --model grok-4.7 --effort medium -- "build OrdersForm in src/ui/OrdersForm.tsx"
+orchestrator spawn cursor --model grok-4.7 --effort xhigh -- "implement a difficult architecture change"
+orchestrator spawn cursor --model gemini-4-neon --effort high -- "implement a difficult cross-module refactor"
+orchestrator spawn cursor --model gemini-4-carbon --effort xhigh -- "design and verify an irreversible protocol schema"
 orchestrator spawn claude --model claude-opus-5-5 --effort high -- "review a difficult architecture change; report findings only, do not edit files"
 orchestrator spawn grok   --model grok-4.7 --effort medium -- "review the integration tests and fix failures"
 orchestrator spawn grok   --model grok-4.7 --effort xhigh -- "implement a difficult architecture change"
 orchestrator spawn opencode    -- "fix a routine lint failure"                   # default: free DeepSeek V4.1 Flash Free
 orchestrator spawn opencode-go -- "implement a routine isolated unit"         # default: free Beam Free
 orchestrator spawn zen    -- "implement a routine isolated unit"                 # default: free DeepSeek V4.1 Flash Free
-orchestrator spawn zen    --model glm-5.3-flash-free -- "apply a small routine fix"
+orchestrator spawn zen    --model hy4-flash-free -- "apply a small routine fix"
 orchestrator spawn zen    --model deepseek-v4.1-flash -- "fall back to paid capacity"
 
 orchestrator models --free                # free models and their tradeoffs
